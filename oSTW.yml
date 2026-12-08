@@ -1,0 +1,218 @@
+
+# ============================================================
+# openSUSE TUMBLEWEED WORKSTATION
+# ============================================================
+#
+# Host for:
+# - Linux administration
+# - Networking
+# - Git / SSH
+# - Containers
+# - Cloud / IaC
+# - Kubernetes
+#
+# Install:
+#   sudo zypper refresh
+#   sudo zypper install ansible
+#   ansible-galaxy collection install community.general
+#
+# Run:
+#   ansible-playbook workstation.yml --ask-become-pass
+#
+# Check:
+#   ansible-playbook workstation.yml --ask-become-pass --check
+#
+# ============================================================
+
+---
+- name: Configure openSUSE Tumbleweed Workstation
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+
+    # ========================================================
+    # ZYPPER PACKAGES
+    # ========================================================
+
+    zypper_packages:
+
+      # Desktop
+      - ptyxis
+      - gnome-tweaks
+
+      # Containers
+      - podman
+      - podman-docker
+      - skopeo
+
+      # Backup / Filesystem
+      - deja-dup
+      - restic
+      - fuse3
+
+      # System
+      - libnotify
+      - accountsservice
+      - flatpak
+
+      # General CLI
+      - tealdeer
+      - tree
+      - tmux
+      - jq
+      - yq
+      - ripgrep
+      - shfmt
+
+      # Git / SSH
+      - git
+      - openssh
+
+      # Troubleshooting
+      - ShellCheck
+      - strace
+      - stress-ng
+      - lsof
+      - sysstat
+
+      # Networking
+      - iperf
+      - mtr
+
+     # Kubernetes
+     - kubernetes-client
+     - helm
+     - trivy
+     - kind
+     - k9s
+
+      # IaC
+      - opentofu
+
+      # Automation
+      - ansible
+
+    # Tools that may not exist in the enabled Tumbleweed
+    # repositories. These are checked individually.
+    optional_packages:
+      - podman-compose
+      - kind
+      - k9s
+
+    # Flatpak applications
+    flatpak_apps:
+      - app.zen_browser.zen
+      - com.mattjakeman.ExtensionManager
+      - io.podman_desktop.PodmanDesktop
+      - org.onlyoffice.desktopeditors
+      - org.videolan.VLC
+
+  tasks:
+
+    # ========================================================
+    # SYSTEM
+    # ========================================================
+
+    - name: Refresh Zypper repositories
+      community.general.zypper_repository:
+        repo: '*'
+        runrefresh: true
+      failed_when: false
+
+    - name: Refresh package metadata
+      ansible.builtin.command:
+        cmd: zypper --non-interactive refresh
+      changed_when: false
+
+    # ========================================================
+    # PACKAGES
+    # ========================================================
+
+    - name: Install openSUSE workstation packages
+      ansible.builtin.zypper:
+        name: "{{ zypper_packages }}"
+        state: present
+        disable_recommends: true
+
+    # ========================================================
+    # OPTIONAL PACKAGES
+    # ========================================================
+
+    - name: Check optional package availability
+      become: false
+      ansible.builtin.command:
+        argv:
+          - zypper
+          - search
+          - --match-exact
+          - "{{ item }}"
+      loop: "{{ optional_packages }}"
+      register: optional_package_checks
+      changed_when: false
+      failed_when: false
+
+    - name: Install available optional packages
+      ansible.builtin.zypper:
+        name: "{{ item.item }}"
+        state: present
+        disable_recommends: true
+      loop: "{{ optional_package_checks.results }}"
+      when: item.rc == 0
+
+    # ========================================================
+    # PODMAN
+    # ========================================================
+
+    - name: Enable Podman user socket
+      become: false
+      ansible.builtin.systemd:
+        name: podman.socket
+        scope: user
+        state: started
+        enabled: true
+
+    - name: Configure Docker compatibility
+      become: false
+      ansible.builtin.lineinfile:
+        path: "{{ lookup('env', 'HOME') }}/.bashrc"
+        line: 'export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"'
+        regexp: '^export DOCKER_HOST='
+        state: present
+        create: true
+
+    # ========================================================
+    # FLATHUB
+    # ========================================================
+
+    - name: Check user Flatpak remotes
+      become: false
+      ansible.builtin.command:
+        cmd: flatpak remotes --user
+      register: flatpak_remotes
+      changed_when: false
+
+    - name: Add Flathub user remote
+      become: false
+      ansible.builtin.command:
+        argv:
+          - flatpak
+          - remote-add
+          - --user
+          - --if-not-exists
+          - flathub
+          - https://dl.flathub.org/repo/flathub.flatpakrepo
+      when: "'flathub' not in flatpak_remotes.stdout"
+
+    # ========================================================
+    # FLATPAK APPLICATIONS
+    # ========================================================
+
+    - name: Install Flatpak applications
+      become: false
+      community.general.flatpak:
+        name: "{{ flatpak_apps }}"
+        remote: flathub
+        method: user
+        state: present
