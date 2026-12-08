@@ -94,13 +94,6 @@
       # Automation
       - ansible
 
-    # Tools that may not exist in the enabled Tumbleweed
-    # repositories. These are checked individually.
-    optional_packages:
-      - podman-compose
-      - kind
-      - k9s
-
     # Flatpak applications
     flatpak_apps:
       - app.zen_browser.zen
