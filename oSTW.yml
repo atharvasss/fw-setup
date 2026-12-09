@@ -1,4 +1,3 @@
-
 # ============================================================
 # openSUSE TUMBLEWEED WORKSTATION
 # ============================================================
@@ -7,20 +6,25 @@
 # - Linux administration
 # - Networking
 # - Git / SSH
-# - Containers
+# - Containers (Podman / Distrobox)
 # - Cloud / IaC
 # - Kubernetes
+# - Troubleshooting / SRE
 #
-# Install:
+# Prerequisites:
 #   sudo zypper refresh
 #   sudo zypper install ansible
 #   ansible-galaxy collection install community.general
 #
-# Run:
-#   ansible-playbook workstation.yml --ask-become-pass
+# Validate:
+#   ansible-playbook oSTW.yml --syntax-check
+#   ansible-playbook oSTW.yml --list-tasks
 #
-# Check:
-#   ansible-playbook workstation.yml --ask-become-pass --check
+# Dry run:
+#   ansible-playbook oSTW.yml --ask-become-pass --check
+#
+# Run:
+#   ansible-playbook oSTW.yml --ask-become-pass
 #
 # ============================================================
 
@@ -29,6 +33,7 @@
   hosts: localhost
   connection: local
   become: true
+  gather_facts: true
 
   vars:
 
@@ -38,13 +43,13 @@
 
     zypper_packages:
 
-      # Desktop
+      # Desktop utilities
       - ptyxis
-      - gnome-tweaks
 
       # Containers
       - podman
       - podman-docker
+      - distrobox
       - skopeo
 
       # Backup / Filesystem
@@ -81,20 +86,23 @@
       - iperf
       - mtr
 
-     # Kubernetes
-     - kubernetes-client
-     - helm
-     - trivy
-     - kind
-     - k9s
+      # Kubernetes
+      - kubernetes-client
+      - helm
+      - trivy
+      - kind
+      - k9s
 
-      # IaC
+      # Infrastructure as Code
       - opentofu
 
-      # Automation
+      # Configuration Management
       - ansible
 
-    # Flatpak applications
+    # ========================================================
+    # FLATPAK APPLICATIONS
+    # ========================================================
+
     flatpak_apps:
       - app.zen_browser.zen
       - com.mattjakeman.ExtensionManager
@@ -108,13 +116,7 @@
     # SYSTEM
     # ========================================================
 
-    - name: Refresh Zypper repositories
-      community.general.zypper_repository:
-        repo: '*'
-        runrefresh: true
-      failed_when: false
-
-    - name: Refresh package metadata
+    - name: Refresh Zypper repositories and metadata
       ansible.builtin.command:
         cmd: zypper --non-interactive refresh
       changed_when: false
@@ -124,35 +126,10 @@
     # ========================================================
 
     - name: Install openSUSE workstation packages
-      ansible.builtin.zypper:
+      community.general.zypper:
         name: "{{ zypper_packages }}"
         state: present
         disable_recommends: true
-
-    # ========================================================
-    # OPTIONAL PACKAGES
-    # ========================================================
-
-    - name: Check optional package availability
-      become: false
-      ansible.builtin.command:
-        argv:
-          - zypper
-          - search
-          - --match-exact
-          - "{{ item }}"
-      loop: "{{ optional_packages }}"
-      register: optional_package_checks
-      changed_when: false
-      failed_when: false
-
-    - name: Install available optional packages
-      ansible.builtin.zypper:
-        name: "{{ item.item }}"
-        state: present
-        disable_recommends: true
-      loop: "{{ optional_package_checks.results }}"
-      when: item.rc == 0
 
     # ========================================================
     # PODMAN
@@ -166,10 +143,10 @@
         state: started
         enabled: true
 
-    - name: Configure Docker compatibility
+    - name: Configure Docker API compatibility for Bash
       become: false
       ansible.builtin.lineinfile:
-        path: "{{ lookup('env', 'HOME') }}/.bashrc"
+        path: "{{ ansible_env.HOME }}/.bashrc"
         line: 'export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"'
         regexp: '^export DOCKER_HOST='
         state: present
@@ -178,13 +155,6 @@
     # ========================================================
     # FLATHUB
     # ========================================================
-
-    - name: Check user Flatpak remotes
-      become: false
-      ansible.builtin.command:
-        cmd: flatpak remotes --user
-      register: flatpak_remotes
-      changed_when: false
 
     - name: Add Flathub user remote
       become: false
@@ -196,7 +166,8 @@
           - --if-not-exists
           - flathub
           - https://dl.flathub.org/repo/flathub.flatpakrepo
-      when: "'flathub' not in flatpak_remotes.stdout"
+      register: flathub_result
+      changed_when: flathub_result.rc == 0
 
     # ========================================================
     # FLATPAK APPLICATIONS
