@@ -1,3 +1,4 @@
+
 # ============================================================
 # openSUSE TUMBLEWEED WORKSTATION
 # ============================================================
@@ -21,7 +22,7 @@
 #   ansible-playbook oSTW.yml --list-tasks
 #
 # Dry run:
-#   ansible-playbook oSTW.yml --ask-become-pass --check
+#   ansible-playbook oSTW.yml --check --ask-become-pass
 #
 # Run:
 #   ansible-playbook oSTW.yml --ask-become-pass
@@ -110,6 +111,14 @@
       - org.onlyoffice.desktopeditors
       - org.videolan.VLC
 
+    # ========================================================
+    # PODMAN CONFIGURATION
+    # ========================================================
+
+    podman_socket_path: "unix://{{ ansible_env.XDG_RUNTIME_DIR | default('/run/user/' ~ ansible_user_uid) }}/podman/podman.sock"
+
+    docker_host_line: 'export DOCKER_HOST="{{ podman_socket_path }}"'
+
   tasks:
 
     # ========================================================
@@ -118,8 +127,12 @@
 
     - name: Refresh Zypper repositories and metadata
       ansible.builtin.command:
-        cmd: zypper --non-interactive refresh
+        argv:
+          - zypper
+          - --non-interactive
+          - refresh
       changed_when: false
+      when: not ansible_check_mode
 
     # ========================================================
     # PACKAGES
@@ -130,7 +143,6 @@
         name: "{{ zypper_packages }}"
         state: present
         disable_recommends: true
-
 
     # ========================================================
     # PODMAN
@@ -143,34 +155,59 @@
         scope: user
         state: started
         enabled: true
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_user_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_user_uid }}/bus"
       when: not ansible_check_mode
 
-    - name: Configure Docker API compatibility for Bash
+    # ========================================================
+    # DOCKER API COMPATIBILITY
+    # ========================================================
+
+    - name: Configure Docker compatibility for Bash
       become: false
       ansible.builtin.lineinfile:
-        path: "{{ lookup('env', 'HOME') }}/.bashrc"
-        line: 'export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"'
+        path: "{{ ansible_env.HOME }}/.bashrc"
+        line: "{{ docker_host_line }}"
         regexp: '^export DOCKER_HOST='
         state: present
         create: true
 
+    - name: Configure Docker compatibility for login shells
+      become: false
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_env.HOME }}/.profile"
+        line: "{{ docker_host_line }}"
+        regexp: '^export DOCKER_HOST='
+        state: present
+        create: true
+
+    - name: Create user environment configuration directory
+      become: false
+      ansible.builtin.file:
+        path: "{{ ansible_env.HOME }}/.config/environment.d"
+        state: directory
+        mode: "0755"
+
+    - name: Configure Docker compatibility for systemd user services
+      become: false
+      ansible.builtin.copy:
+        dest: "{{ ansible_env.HOME }}/.config/environment.d/90-podman.conf"
+        content: |
+          DOCKER_HOST={{ podman_socket_path }}
+        mode: "0644"
 
     # ========================================================
     # FLATHUB
     # ========================================================
 
-    - name: Add Flathub user remote
+    - name: Configure Flathub user remote
       become: false
-      ansible.builtin.command:
-        argv:
-          - flatpak
-          - remote-add
-          - --user
-          - --if-not-exists
-          - flathub
-          - https://dl.flathub.org/repo/flathub.flatpakrepo
-      register: flathub_result
-      changed_when: flathub_result.rc == 0
+      community.general.flatpak_remote:
+        name: flathub
+        state: present
+        flatpakrepo_url: https://dl.flathub.org/repo/flathub.flatpakrepo
+        method: user
 
     # ========================================================
     # FLATPAK APPLICATIONS
