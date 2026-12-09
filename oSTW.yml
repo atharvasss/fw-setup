@@ -1,4 +1,5 @@
 
+---
 # ============================================================
 # openSUSE TUMBLEWEED WORKSTATION
 # ============================================================
@@ -18,18 +19,17 @@
 #   ansible-galaxy collection install community.general
 #
 # Validate:
-#   ansible-playbook oSTW.yml --syntax-check
-#   ansible-playbook oSTW.yml --list-tasks
+#   ansible-playbook -i localhost, oSTW.yml --syntax-check
+#   ansible-playbook -i localhost, oSTW.yml --list-tasks
 #
 # Dry run:
-#   ansible-playbook oSTW.yml --check --ask-become-pass
+#   ansible-playbook -i localhost, oSTW.yml --check --diff --ask-become-pass
 #
 # Run:
-#   ansible-playbook oSTW.yml --ask-become-pass
+#   ansible-playbook -i localhost, oSTW.yml --ask-become-pass
 #
 # ============================================================
 
----
 - name: Configure openSUSE Tumbleweed Workstation
   hosts: localhost
   connection: local
@@ -37,13 +37,18 @@
   gather_facts: true
 
   vars:
+    # ========================================================
+    # NORMAL USER INFORMATION
+    # ========================================================
+
+    workstation_home: "{{ lookup('env', 'HOME') }}"
+    workstation_uid: "{{ lookup('pipe', 'id -u') | trim }}"
 
     # ========================================================
     # ZYPPER PACKAGES
     # ========================================================
 
     zypper_packages:
-
       # Desktop utilities
       - ptyxis
 
@@ -115,15 +120,20 @@
     # PODMAN CONFIGURATION
     # ========================================================
 
-    podman_socket_path: "unix://{{ ansible_env.XDG_RUNTIME_DIR | default('/run/user/' ~ ansible_user_uid) }}/podman/podman.sock"
-
+    podman_socket_path: "unix:///run/user/{{ workstation_uid }}/podman/podman.sock"
     docker_host_line: 'export DOCKER_HOST="{{ podman_socket_path }}"'
 
   tasks:
-
     # ========================================================
     # SYSTEM
     # ========================================================
+
+    - name: Verify normal user configuration
+      ansible.builtin.assert:
+        that:
+          - workstation_home != "/root"
+          - workstation_uid != "0"
+        fail_msg: "Run this playbook as your normal desktop user, not directly as root."
 
     - name: Refresh Zypper repositories and metadata
       ansible.builtin.command:
@@ -156,8 +166,9 @@
         state: started
         enabled: true
       environment:
-        XDG_RUNTIME_DIR: "/run/user/{{ ansible_user_uid }}"
-        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_user_uid }}/bus"
+        HOME: "{{ workstation_home }}"
+        XDG_RUNTIME_DIR: "/run/user/{{ workstation_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ workstation_uid }}/bus"
       when: not ansible_check_mode
 
     # ========================================================
@@ -167,7 +178,7 @@
     - name: Configure Docker compatibility for Bash
       become: false
       ansible.builtin.lineinfile:
-        path: "{{ ansible_env.HOME }}/.bashrc"
+        path: "{{ workstation_home }}/.bashrc"
         line: "{{ docker_host_line }}"
         regexp: '^export DOCKER_HOST='
         state: present
@@ -176,7 +187,7 @@
     - name: Configure Docker compatibility for login shells
       become: false
       ansible.builtin.lineinfile:
-        path: "{{ ansible_env.HOME }}/.profile"
+        path: "{{ workstation_home }}/.profile"
         line: "{{ docker_host_line }}"
         regexp: '^export DOCKER_HOST='
         state: present
@@ -185,14 +196,14 @@
     - name: Create user environment configuration directory
       become: false
       ansible.builtin.file:
-        path: "{{ ansible_env.HOME }}/.config/environment.d"
+        path: "{{ workstation_home }}/.config/environment.d"
         state: directory
         mode: "0755"
 
     - name: Configure Docker compatibility for systemd user services
       become: false
       ansible.builtin.copy:
-        dest: "{{ ansible_env.HOME }}/.config/environment.d/90-podman.conf"
+        dest: "{{ workstation_home }}/.config/environment.d/90-podman.conf"
         content: |
           DOCKER_HOST={{ podman_socket_path }}
         mode: "0644"
