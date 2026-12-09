@@ -131,6 +131,7 @@
         state: present
         disable_recommends: true
 
+
     # ========================================================
     # PODMAN
     # ========================================================
@@ -142,15 +143,17 @@
         scope: user
         state: started
         enabled: true
+      when: not ansible_check_mode
 
     - name: Configure Docker API compatibility for Bash
       become: false
       ansible.builtin.lineinfile:
-        path: "{{ ansible_env.HOME }}/.bashrc"
+        path: "{{ lookup('env', 'HOME') }}/.bashrc"
         line: 'export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"'
         regexp: '^export DOCKER_HOST='
         state: present
         create: true
+
 
     # ========================================================
     # FLATHUB
