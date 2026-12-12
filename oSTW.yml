@@ -1,4 +1,3 @@
-
 ---
 # ============================================================
 # openSUSE TUMBLEWEED WORKSTATION
@@ -12,6 +11,7 @@
 # - Cloud / IaC
 # - Kubernetes
 # - Troubleshooting / SRE
+# - Password and credential management
 #
 # Prerequisites:
 #   sudo zypper refresh
@@ -67,6 +67,11 @@
       - libnotify
       - accountsservice
       - flatpak
+
+      # NEW — Password and credential management
+      - gnome-keyring
+      - gnome-keyring-pam
+      - seahorse
 
       # General CLI
       - tealdeer
@@ -231,3 +236,7 @@
         remote: flathub
         method: user
         state: present
+
+# ============================================================
+# END OF PLAYBOOK
+# ============================================================
